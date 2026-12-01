@@ -20,14 +20,15 @@ check() {
   fi
 }
 
-check 2 6 $((3 * gib))   # chapel1: 6 CPUs, 3 GiB
-check 3 6 $((5 * gib))   # abbey1: 5 GiB
-check 4 6 $((6 * gib))   # parish1: 6 GiB
+check 1 6 $((3 * gib))   # chapel1: 6 CPUs, 3 GiB
+check 2 6 $((5 * gib))   # abbey1: 5 GiB
+check 3 6 $((6 * gib))   # parish1: 6 GiB
+check 4 6 $((8 * gib))   # 8 GiB
 check 2 2 $((6 * gib))   # CPUs bind before memory
 check 1 6 $((1 * gib))   # under one rustc's worth still builds
 check 6 6 0              # no limit found: TENTMAKER_JOBS as is
 want=$(nproc); [ "$want" -le 2 ] || want=2
-check "$want" "" $((3 * gib))   # TENTMAKER_JOBS unset: nproc, then memory
+check "$want" "" $((4 * gib))   # TENTMAKER_JOBS unset: nproc, then memory
 
 # Without the override it reads a real number from this machine.
 got=$(env -u CI_POOL_MEMORY_MAX "$script")
