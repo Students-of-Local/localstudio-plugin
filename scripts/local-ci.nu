@@ -1,30 +1,25 @@
 #!/usr/bin/env nu
 
-const skipped_actions = ["actions/checkout" "Swatinem/rust-cache" "cachix/install-nix-action"]
+const skipped_actions = ["actions/checkout" "actions/setup-node" "Swatinem/rust-cache" "cachix/install-nix-action"]
+const hosted_only = "runner.environment == 'github-hosted'"
 const pinned_tools = {"mlugg/setup-zig": "zig" "hustcer/setup-nu": "nu"}
 
 def tool-version [tool: string, bin: string] {
     if $tool == "zig" { ^$bin version | str trim } else { ^$bin --version | str trim }
 }
 
-def find-tool [tool: string, version: string, --series] {
+def find-tool [tool: string, version: string] {
     let on_path = (which $tool | where type == external | get -o 0.path)
     let opt = (glob ($env.HOME | path join ".local" "opt" $"($tool)-*" $tool))
     let candidates = ([$on_path] | append $opt | compact | uniq | where {|p| $p | path exists })
     let fits = ($candidates | where {|p|
         let v = (tool-version $tool $p)
-        if $series { $v | str starts-with $"($version)." } else { $v == $version }
+        $v == $version
     })
     if ($fits | is-empty) {
-        let want = (if $series { $"($version).x" } else { $version })
-        error make {msg: $"($tool) ($want) is not installed here; put it on PATH or in ~/.local/opt/($tool)-<version>/"}
+        error make {msg: $"($tool) ($version) is not installed here; put it on PATH or in ~/.local/opt/($tool)-<version>/"}
     }
     $fits.0 | path dirname
-}
-
-def nix-shell-tools [flake: string] {
-    if not ($flake | path exists) { return [] }
-    open --raw $flake | parse --regex 'pkgs\.zig_(?<major>\d+)_(?<minor>\d+)' | each {|z| find-tool zig $"($z.major).($z.minor)" --series } | uniq
 }
 
 def post [repo: string, sha: string, context: string, state: string, description: string] {
@@ -47,22 +42,21 @@ def unsupported [job: record] {
     let job_keys = ($job | columns | where {|k| $k in ["if" "defaults" "container" "services" "strategy"] })
     let step_keys = ($job.steps | each {|s|
         let shell = ($s | get -o shell | default "bash")
-        let keys = ($s | columns | where {|k| $k == "if" })
+        let keys = ($s | columns | where {|k| $k == "if" and $s.if != $hosted_only })
         if $shell != "bash" { $keys | append $"shell: ($shell)" } else { $keys }
     } | flatten)
     $job_keys | append $step_keys | uniq
 }
 
-def run-job [id: string, job: record, root: string, sha: string, log: string, has_nix: bool, workflow_env: record] {
+def run-job [id: string, job: record, root: string, sha: string, log: string, workflow_env: record] {
     "" | save --force $log
     let refused = (unsupported $job)
     if ($refused | is-not-empty) {
         $"local CI can't reproduce: ($refused | str join ', ')\n" | save --append $log
-        return {code: 1, notes: []}
+        return {code: 1}
     }
     let temp = (mktemp -d -t local-ci-runner.XXXXXX)
     mut path = $env.PATH
-    mut notes = []
     mut code = 0
     let base = {
         CI: "true"
@@ -72,6 +66,7 @@ def run-job [id: string, job: record, root: string, sha: string, log: string, ha
         CARGO_TARGET_DIR: ($env.HOME | path join ".cache" "local-ci" $"target-($id)")
     }
     for step in ($job.steps) {
+        if ($step.if? | default "") == $hosted_only { continue }
         let uses = ($step.uses? | default "")
         if $uses != "" {
             let action = ($uses | split row "@" | first)
@@ -87,20 +82,11 @@ def run-job [id: string, job: record, root: string, sha: string, log: string, ha
             $code = 1
             break
         }
-        mut cmd = ($step.run? | default "")
+        let cmd = ($step.run? | default "")
         if ($cmd | str contains '${{') {
             $"local CI can't evaluate an expression in: ($cmd | lines | first)\n" | save --append $log
             $code = 1
             break
-        }
-        let shell = ($cmd | parse --regex '^nix develop (?<flake>\S+) --command ')
-        if not $has_nix and ($shell | is-not-empty) {
-            let flake = ($root | path join $shell.0.flake "flake.nix")
-            let tools = (try { nix-shell-tools $flake } catch {|e| $"($e.msg)\n" | save --append $log; null })
-            if $tools == null { $code = 1; break }
-            $path = ($path | prepend $tools)
-            $cmd = ($cmd | str replace --regex '^nix develop \S+ --command ' "")
-            $notes = ($notes | append "host libs for the nix shell")
         }
         let cwd = ($root | path join ($step | get -o "working-directory" | default "."))
         let envs = ($base | merge $workflow_env | merge ($job.env? | default {}) | merge ($step.env? | default {}) | merge {PATH: $path})
@@ -116,7 +102,7 @@ def run-job [id: string, job: record, root: string, sha: string, log: string, ha
         }
     }
     rm -rf $temp
-    {code: $code, notes: ($notes | uniq)}
+    {code: $code}
 }
 
 def main [
@@ -139,7 +125,6 @@ def main [
     let logs = ($env.HOME | path join ".local" "state" "local-ci" $sha)
     mkdir $logs
     let host = (sys host | get hostname)
-    let has_nix = (which nix | is-not-empty)
     let workflow = (^git -C $checkout show $"($sha):.github/workflows/ci.yml" | from yaml)
     if ($workflow | get -o defaults | is-not-empty) { error make {msg: "local CI can't reproduce ci.yml's defaults"} }
     let workflow_env = ($workflow | get -o env | default {})
@@ -148,7 +133,7 @@ def main [
     for entry in $jobs {
         let name = ($entry.job.name? | default $entry.id)
         let runs_on = ($entry.job | get "runs-on" | into string)
-        if not ($runs_on | str starts-with "ubuntu") {
+        if not ($runs_on | str contains "ubuntu") {
             print $"skip  ($name): needs ($runs_on)"
             continue
         }
@@ -158,13 +143,12 @@ def main [
         let started = (date now)
         let root = (mktemp -d -t local-ci.XXXXXX)
         ^git -C $checkout worktree add --quiet --detach $root $sha
-        let result = (run-job $entry.id $entry.job $root $sha $log $has_nix $workflow_env)
+        let result = (run-job $entry.id $entry.job $root $sha $log $workflow_env)
         ^git -C $checkout worktree remove --force $root
         let secs = (((date now) - $started) / 1sec | math round)
-        let extra = (if ($result.notes | is-empty) { "" } else { $", ($result.notes | str join ', ')" })
         let state = (if $result.code == 0 { "success" } else { "failure" })
         if $result.code != 0 { $failed = ($failed | append $name) }
-        if $post { post $repo $sha $context $state $"($host), ($secs)s($extra)" }
+        if $post { post $repo $sha $context $state $"($host), ($secs)s" }
         print $"($state)  ($name) in ($secs)s, log ($log)"
     }
     if ($failed | is-not-empty) {

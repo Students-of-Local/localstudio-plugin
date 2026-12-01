@@ -26,14 +26,16 @@ jobs:
 
   core:
     name: Core (Linux)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || fromJSON('["self-hosted","tentmaker","linux","x64"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.15.2
+      - run: scripts/ci-pool.sh core
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.environment == 'github-hosted'
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Plugin grants end to end
@@ -68,23 +70,32 @@ jobs:
 
   linux:
     name: Linux app
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || fromJSON('["self-hosted","tentmaker","linux","x64"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        if: runner.environment == 'github-hosted'
         with:
           github_access_token: ${{ github.token }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: linux
-      - name: Lint and build in the dev shell
-        run: nix develop ./linux --command bash -euc 'cd linux && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo build'
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.15.2
+      - run: scripts/ci-pool.sh linux
+      - name: Lint and build (dev shell on GitHub, the node's GTK on the pool)
+        run: scripts/ci-linux-app.sh
 
   channels:
     name: Channels
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || fromJSON('["self-hosted","tentmaker","linux","x64"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
       - uses: hustcer/setup-nu@1b8faed9a8ff673c8ce0beae243e0b72d0787241 # v3.30
         with:
           version: 0.117.0
@@ -106,6 +117,7 @@ jobs:
           printf '%s\n' "${versions[@]}"
           sorted=$(npx -y semver@7.6.3 "${versions[@]}")
           [ "$sorted" = "$(printf '%s\n' "${versions[@]%%+*}")" ]
+      - run: scripts/ci-pool.sh channels
       - run: rustup toolchain install
       - name: Stamping writes each channel's identity and full version into the build
         run: scripts/tests/stamp-test.sh
