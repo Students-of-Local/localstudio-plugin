@@ -107,6 +107,7 @@ jobs:
       - run: scripts/tests/sign-in-files-test.sh
       - run: scripts/tests/relay-bundle-test.sh
       - run: scripts/tests/ci-apps-test.sh
+      - run: scripts/tests/ci-build-jobs-test.sh
       - name: Version strings sort local < dev < nightly < stable
         run: |
           set -euo pipefail

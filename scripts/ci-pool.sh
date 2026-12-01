@@ -33,13 +33,14 @@ if [ "$size_mb" -gt "$target_max_mb" ]; then
   rm -rf "$target"
   mkdir -p "$target"
 fi
-echo "target folder for $job: ${size_mb} MB on $(hostname), ${TENTMAKER_JOBS:-?} build jobs"
+build_jobs="$("$(dirname "$0")/ci-build-jobs.sh")"
+echo "target folder for $job: ${size_mb} MB on $(hostname), $build_jobs build jobs (TENTMAKER_JOBS ${TENTMAKER_JOBS:-unset})"
 
 {
   echo "CARGO_HOME=$CARGO_HOME"
   echo "RUSTUP_HOME=$RUSTUP_HOME"
   echo "CARGO_TARGET_DIR=$target"
   echo "CARGO_PROFILE_DEV_DEBUG=0"
-  [ -z "${TENTMAKER_JOBS:-}" ] || echo "CARGO_BUILD_JOBS=$TENTMAKER_JOBS"
+  echo "CARGO_BUILD_JOBS=$build_jobs"
 } >> "$GITHUB_ENV"
 echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
