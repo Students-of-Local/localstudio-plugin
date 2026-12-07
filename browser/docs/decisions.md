@@ -1338,7 +1338,7 @@ suites) and on Linux (CI); not run on Windows.
 ## D44. Search a document instead of reading it, with the tools agents already have (Claude, 2026-11-12)
 
 **Problem.** A 400-page PDF is about 560,000 characters. Read whole, it killed the chat (D42 now cuts it to fit, but
-a cut book still can't answer "what does Aristotle say about friendship in Book VIII"). Paging through it 50,000
+a cut book still can't answer "what does the Ethics say about friendship in Book VIII"). Paging through it 50,000
 characters at a time takes a dozen calls and fills the context with pages nobody asked about.
 
 **Decision.** Search first, then read the pages that matched. `get_page_text` takes `query`: on a PDF tab the answer is

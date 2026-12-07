@@ -738,7 +738,7 @@ test("a 400-page PDF read on a small-window model ends with an answer, not a 400
 	}
 });
 
-// The acceptance case for documents: "what does Aristotle say about friendship in Book VIII" on a 32k model, against a
+// The acceptance case for documents: "what does the Ethics say about friendship in Book VIII" on a 32k model, against a
 // 400-page Ethics. The stand-in model does what the tool description teaches: search, read the best pages, answer with
 // their numbers. The book never enters the context: each tool answer is bounded, and page 300 is never sent.
 test("a 32k model finds Book VIII in a 400-page PDF by searching, reads those pages and cites them, without the whole book", async () => {
@@ -768,7 +768,7 @@ test("a 32k model finds Book VIII in a 400-page PDF by searching, reads those pa
 	const model = { id: "stub-32k", name: "Stub 32k", api: "openai-completions", provider: "stub", baseUrl: "https://llm.stub.test/v1", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 32_768, maxTokens: 4096 };
 	const page = await context.newPage();
 	try {
-		await askPanel(page, model, `What does Aristotle say about friendship in Book VIII? The book: ${url}`, { fresh: true });
+		await askPanel(page, model, `What does the Ethics say about friendship in Book VIII? The book: ${url}`, { fresh: true });
 		// Its own marker: the panel may still show an earlier test's answer.
 		await page.getByText(/BOOK-VIII-ANSWER/).first().waitFor({ timeout: 60_000 });
 		assert.equal(calls.length, 2, "one search, one read");
